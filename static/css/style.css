@@ -1133,6 +1133,10 @@ a:hover { color: var(--primary-700); }
 }
 
 @media (max-width: 768px) {
+    .app-layout {
+        flex-direction: column;
+    }
+    
     .sidebar {
         transform: translateX(-100%);
     }
@@ -1207,6 +1211,12 @@ a:hover { color: var(--primary-700); }
     .stats-grid {
         grid-template-columns: 1fr;
     }
+}
+
+.table-wrapper {
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
 }
 
 /* --- Misc --- */

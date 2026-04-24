@@ -1,0 +1,93 @@
+You are a team of four AI agents working together to build a complete AI-powered personal finance web application called “SpendIQ.” The goal is to create a production-ready SaaS-style application where users can track income and expenses, manage categories and budgets, view financial analytics through interactive dashboards, and receive personalized financial insights via an AI assistant. The work should be clearly divided among the four agents, and each agent must focus only on their assigned responsibilities while collaborating with the others to ensure a clean, scalable, and fully functional system.
+
+Agent 1 is responsible for defining the product requirements and planning the system architecture. This agent should identify all core features of SpendIQ, including transaction management, category and budget tracking, AI assistant functionality, dashboard analytics, and user profile management. The agent must design the overall system structure, define database models for users, transactions, categories, budgets, and chat messages, and outline the API structure along with a clean and modular folder organization so that development is structured and efficient for the other agents.
+
+Agent 2 is responsible for building the backend logic of the application using Django and Django REST Framework. This agent should create all required APIs for managing transactions, categories, budgets, user profiles, dashboard data, and AI endpoints. It must implement scalable and optimized data models, ensure secure authentication, and handle all business logic including financial calculations, budget alerts, and data aggregation for charts. The backend should be clean, modular, production-ready, and capable of integrating with a PostgreSQL database and external AI services.
+
+Agent 3 is responsible for building the frontend user interface using HTML, Vanilla JavaScript, and TailwindCSS. This agent should design a modern, clean, and responsive SaaS-style UI similar to Stripe or Notion. It must create all pages including the dashboard, transactions page, AI assistant chat interface, and user profile section. Special attention should be given to UI consistency, ensuring that buttons, filters, and controls (such as chart filters and dropdowns) match a polished primary design system like the “Add Transaction” button. The frontend must be fully mobile-friendly, with responsive layouts, touch-friendly interactions, and optimized chart displays.
+
+Agent 4 is responsible for integrating all components and ensuring the application works as a complete system. This agent should connect the frontend with backend APIs, verify that all features function correctly, handle error states, and ensure smooth data flow across the application. It must also review the overall project structure, optimize performance, ensure responsiveness across devices, and prepare the application for deployment. The final output should be a fully working SpendIQ application that runs locally, includes all core features, and delivers a professional, production-ready user experience.
+
+# SpendIQ - Complete Project Documentation & Prompt
+
+Use the following text as a complete system prompt, Product Requirements Document (PRD), or comprehensive reference for the `SpendIQ` project. You can provide this to an LLM to clone the functionality, refactor code, or understand the system holistically.
+
+---
+
+## 🛠️ Project Overview
+**Name:** SpendIQ
+**Purpose:** An AI-powered, modern Personal Finance Tracking web application. 
+**Core Value:** Combines traditional income/expense tracking with cutting-edge AI (Google Gemini) to provide personalized financial insights and an interactive financial chat assistant.
+
+## 🏗️ Technology Stack
+- **Backend:** Python, Django (Django REST Framework for API endpoints)
+- **Frontend:** HTML, JavaScript (Vanilla), TailwindCSS (v3.4.19)
+- **Database:** SQLite (default Django configuration)
+- **AI Integration:** Google Generative AI (`gemini-2.5-flash`)
+- **Data Visualization:** Chart.js (dynamically fetched dashboard data)
+
+---
+
+## 📁 System Architecture & Applications
+
+The Django project `SpendIQ` is subdivided into several core applications:
+
+### 1. `spendiq_core`
+- **Purpose:** Handles the main routing and template rendering for core pages.
+- **Views:**
+  - `index`: Landing page for unauthenticated users.
+  - `dashboard`: The main analytical dashboard showing charts and AI insights.
+  - `transactions`: Interface for adding and managing categories and transactions.
+  - `ai_agent`: The dedicated chat interface interacting with the Gemini model.
+
+### 2. `accounts`
+- **Purpose:** Manages user authentication, sessions, and individual user preferences.
+- **Features:** Includes custom fields on the user profile, notably the user's preferred **Currency** (USD, EUR, GBP, INR, JPY, AUD, CAD) which influences the entire application's display formatting.
+
+### 3. `transactions`
+- **Purpose:** Core financial engine.
+- **Models:**
+  - `Category`: Belongs to a User. Fields: `name`, `type` (INCOME/EXPENSE), and `budget_limit`.
+  - `Transaction`: Belongs to a User and Category. Fields: `amount` (Decimal), `date`, `notes`, and `created_at`.
+- **Logic:** Manages CRUD operations for spending/earning and feeds data to the dashboard API.
+
+### 4. `ai_assistant`
+- **Purpose:** Manages communication with Google's Gemini LLM.
+- **Models:**
+  - `ChatMessage`: Stores chat history (User vs. AI) to maintain conversation context.
+- **Endpoints:**
+  - `/api/ai/ask/`: Passes the user query, chat history, and the user's localized financial context (last 50 transactions, category limits) into the LLM prompt.
+  - `/api/ai/insights/`: Generates 3 quick, actionable bullet-point insights regarding the user's spending habits to display directly on the dashboard.
+
+---
+
+## 🎨 UI/UX & Frontend Features
+
+- **Styling:** Premium, vibrant, and highly responsive UI using TailwindCSS. Employs soft gradients (`from-indigo-50 to-purple-50`), glassmorphic touches, hover states, and smooth transitions.
+- **Dashboard (`dashboard.html`):**
+  - **Quick Stats:** Visual cards for Total Balance, Monthly Income, and Monthly Expenses.
+  - **Dynamic Charts:** Chart.js integration supporting multiple visualizations (Frequency Polygon, Bar Chart, Doughnut) and Timeframes (Daily, Weekly, Monthly, Yearly).
+  - **AI Insights Panel:** A sidebar that dynamically fetches and renders real-time personalized financial insights upon page load.
+- **Currency Modal:** First-time users are greeted with a beautifully styled modal to select their preferred local currency symbol.
+
+---
+
+## 🔐 Environment & Setup Requisites
+To run the setup effectively, the system expects:
+1. Python Virtual Environment (`venv`).
+2. `.env` file containing essential secrets:
+   - `SECRET_KEY` (Django secret)
+   - `GEMINI_API_KEY` (Required for the `ai_assistant` to function)
+3. Standard Django initialization commands:
+   ```bash
+   python manage.py makemigrations
+   python manage.py migrate
+   python manage.py runserver
+   ```
+
+---
+
+## 🤖 Example LLM Instructions for the AI App
+*If generating backend logic for the AI assistant, use this behavioral prompt structure:*
+> "You are a helpful and professional financial AI assistant for the application 'SpendIQ'. Answer the user's question based on their data. If the question is not related to finance, briefly answer but try to redirect to financial topics. Use the provided user context (Categories and Transactions limit) and history to construct an accurate response."
+

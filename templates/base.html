@@ -1,0 +1,225 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="SpendIQ - AI-powered personal finance tracker">
+    <title>{% block title %}SpendIQ{% endblock %}</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{% static 'css/style.css' %}?v=2">
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>💡</text></svg>">
+    {% block head %}{% endblock %}
+</head>
+<body>
+    <div class="toast-container" id="toast-container"></div>
+
+    {% block body %}
+    <div class="app-layout">
+        <!-- Mobile Header -->
+        <div class="mobile-header">
+            <button class="mobile-menu-btn" onclick="toggleSidebar()" aria-label="Toggle menu">☰</button>
+            <div class="sidebar-logo">
+                <div class="logo-icon">💡</div>
+                <span>SpendIQ</span>
+            </div>
+            <div style="width:40px"></div>
+        </div>
+
+        <!-- Sidebar Overlay -->
+        <div class="sidebar-overlay" id="sidebar-overlay" onclick="toggleSidebar()"></div>
+
+        <!-- Sidebar Navigation -->
+        <nav class="sidebar" id="sidebar">
+            <div class="sidebar-header">
+                <div class="sidebar-logo">
+                    <div class="logo-icon">💡</div>
+                    <span class="nav-text">SpendIQ</span>
+                </div>
+                <button class="sidebar-toggle-btn" id="sidebar-toggle" onclick="collapseSidebar()" title="Collapse sidebar">«</button>
+            </div>
+
+            <div class="sidebar-nav">
+                <div class="nav-section">
+                    <div class="nav-section-title"><span class="nav-text">Overview</span></div>
+                    <a href="/dashboard/" class="nav-link {% if request.path == '/dashboard/' %}active{% endif %}" id="nav-dashboard" title="Dashboard">
+                        <span class="nav-icon">📊</span>
+                        <span class="nav-text">Dashboard</span>
+                    </a>
+                    <a href="/transactions/" class="nav-link {% if request.path == '/transactions/' %}active{% endif %}" id="nav-transactions" title="Transactions">
+                        <span class="nav-icon">💳</span>
+                        <span class="nav-text">Transactions</span>
+                    </a>
+                </div>
+
+                <div class="nav-section">
+                    <div class="nav-section-title"><span class="nav-text">Planning</span></div>
+                    <a href="/budgets/" class="nav-link {% if request.path == '/budgets/' %}active{% endif %}" id="nav-budgets" title="Budgets">
+                        <span class="nav-icon">🎯</span>
+                        <span class="nav-text">Budgets</span>
+                    </a>
+                </div>
+
+                <div class="nav-section">
+                    <div class="nav-section-title"><span class="nav-text">Intelligence</span></div>
+                    <a href="/assistant/" class="nav-link {% if request.path == '/assistant/' %}active{% endif %}" id="nav-assistant" title="AI Assistant">
+                        <span class="nav-icon">🤖</span>
+                        <span class="nav-text">AI Assistant</span>
+                    </a>
+                </div>
+
+                <div class="nav-section">
+                    <div class="nav-section-title"><span class="nav-text">Account</span></div>
+                    <a href="/profile/" class="nav-link {% if request.path == '/profile/' %}active{% endif %}" id="nav-profile" title="Profile">
+                        <span class="nav-icon">👤</span>
+                        <span class="nav-text">Profile</span>
+                    </a>
+                    <a href="/logout/" class="nav-link" id="nav-logout" title="Logout">
+                        <span class="nav-icon">🚪</span>
+                        <span class="nav-text">Logout</span>
+                    </a>
+                </div>
+            </div>
+
+            <div class="sidebar-footer">
+                <div class="user-card" onclick="window.location='/profile/'">
+                    <div class="user-avatar" id="sidebar-avatar">
+                        {{ user.first_name.0 }}{{ user.last_name.0 }}
+                    </div>
+                    <div class="user-info nav-text">
+                        <div class="user-name">{{ user.first_name }} {{ user.last_name }}</div>
+                        <div class="user-email">{{ user.email }}</div>
+                    </div>
+                </div>
+            </div>
+        </nav>
+
+        <!-- Main Content -->
+        <main class="main-content">
+            {% block content %}{% endblock %}
+        </main>
+    </div>
+    {% endblock %}
+
+    <script>
+        // CSRF Token for API calls
+        function getCookie(name) {
+            let cookieValue = null;
+            if (document.cookie && document.cookie !== '') {
+                const cookies = document.cookie.split(';');
+                for (let i = 0; i < cookies.length; i++) {
+                    const cookie = cookies[i].trim();
+                    if (cookie.substring(0, name.length + 1) === (name + '=')) {
+                        cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                        break;
+                    }
+                }
+            }
+            return cookieValue;
+        }
+
+        const csrftoken = getCookie('csrftoken');
+
+        // API Helper
+        async function api(url, options = {}) {
+            const defaults = {
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': csrftoken,
+                },
+            };
+            const config = { ...defaults, ...options, headers: { ...defaults.headers, ...options.headers } };
+            const response = await fetch(url, config);
+            if (!response.ok) {
+                const error = await response.json().catch(() => ({ detail: 'Request failed' }));
+                throw new Error(error.detail || error.error || JSON.stringify(error));
+            }
+            if (response.status === 204) return null;
+            return response.json();
+        }
+
+        // Toast notifications
+        function showToast(message, type = 'success') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            toast.className = `toast ${type}`;
+            toast.innerHTML = `
+                <span>${type === 'success' ? '✅' : type === 'error' ? '❌' : '⚠️'}</span>
+                <span>${message}</span>
+            `;
+            container.appendChild(toast);
+            setTimeout(() => { toast.style.opacity = '0'; setTimeout(() => toast.remove(), 300); }, 3500);
+        }
+
+        // Mobile sidebar toggle
+        function toggleSidebar() {
+            document.getElementById('sidebar').classList.toggle('open');
+            document.getElementById('sidebar-overlay').classList.toggle('active');
+        }
+
+        // Desktop sidebar collapse
+        function collapseSidebar() {
+            const sidebar = document.getElementById('sidebar');
+            const btn = document.getElementById('sidebar-toggle');
+            const main = document.querySelector('.main-content');
+            sidebar.classList.toggle('collapsed');
+            const isCollapsed = sidebar.classList.contains('collapsed');
+            if (main) main.classList.toggle('sidebar-collapsed', isCollapsed);
+            btn.textContent = isCollapsed ? '»' : '«';
+            btn.title = isCollapsed ? 'Expand sidebar' : 'Collapse sidebar';
+            localStorage.setItem('sidebarCollapsed', isCollapsed);
+        }
+
+        // Restore sidebar state on load
+        (function restoreSidebar() {
+            if (localStorage.getItem('sidebarCollapsed') === 'true') {
+                const sidebar = document.getElementById('sidebar');
+                const btn = document.getElementById('sidebar-toggle');
+                const main = document.querySelector('.main-content');
+                if (sidebar && btn) {
+                    sidebar.classList.add('collapsed');
+                    if (main) main.classList.add('sidebar-collapsed');
+                    btn.textContent = '»';
+                    btn.title = 'Expand sidebar';
+                }
+            }
+        })();
+
+        // Close sidebar on navigation (mobile)
+        document.querySelectorAll('.nav-link').forEach(link => {
+            link.addEventListener('click', () => {
+                if (window.innerWidth <= 768) toggleSidebar();
+            });
+        });
+
+        // Global currency symbol — loaded from user profile
+        let userCurrencySymbol = '$';
+
+        // Format currency using the user's preferred symbol
+        function formatCurrency(amount, symbol) {
+            const s = symbol || userCurrencySymbol;
+            return `${s}${Math.abs(parseFloat(amount)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+        }
+
+        // Format date
+        function formatDate(dateStr) {
+            return new Date(dateStr).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+        }
+
+        // Load user currency on every page — returns a promise pages can await
+        const currencyReady = (async function loadUserCurrency() {
+            try {
+                const data = await api('/api/profile/');
+                if (data && data.profile && data.profile.currency_symbol) {
+                    userCurrencySymbol = data.profile.currency_symbol;
+                }
+            } catch (e) {
+                // Fallback to $ if profile can't be loaded (e.g. login page)
+            }
+        })();
+    </script>
+    {% block scripts %}{% endblock %}
+</body>
+</html>

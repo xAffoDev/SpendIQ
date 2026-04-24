@@ -1,0 +1,243 @@
+{% extends 'base.html' %}
+{% block title %}Budgets - SpendIQ{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Budgets</h1>
+        <p class="page-subtitle">Set spending limits and track your goals</p>
+    </div>
+    <div class="flex gap-3">
+        <select class="form-select" id="budget-month" style="width:auto;padding:0.5rem 1rem;font-size:0.82rem" onchange="loadBudgets()"></select>
+        <button class="btn btn-primary" onclick="openAddBudgetModal()" id="add-budget-btn">+ Set Budget</button>
+    </div>
+</div>
+
+<div class="page-body">
+    <!-- Summary -->
+    <div class="stats-grid" style="grid-template-columns:repeat(3,1fr)">
+        <div class="stat-card balance">
+            <div class="stat-icon">🎯</div>
+            <div class="stat-label">Total Budget</div>
+            <div class="stat-value" id="total-budget">$0.00</div>
+        </div>
+        <div class="stat-card expense">
+            <div class="stat-icon">💸</div>
+            <div class="stat-label">Total Spent</div>
+            <div class="stat-value" id="total-spent">$0.00</div>
+        </div>
+        <div class="stat-card income">
+            <div class="stat-icon">✅</div>
+            <div class="stat-label">Remaining</div>
+            <div class="stat-value" id="total-remaining">$0.00</div>
+        </div>
+    </div>
+
+    <!-- Budget Cards Grid -->
+    <div id="budgets-container" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:1.25rem">
+        <div class="empty-state" style="grid-column:1/-1;padding:4rem">
+            <div class="loading-spinner"></div>
+        </div>
+    </div>
+</div>
+
+<!-- Add Budget Modal -->
+<div class="modal-overlay" id="budget-modal">
+    <div class="modal">
+        <div class="modal-header">
+            <h3 class="modal-title" id="budget-modal-title">Set Budget</h3>
+            <button class="modal-close" onclick="closeBudgetModal()">✕</button>
+        </div>
+        <div class="modal-body">
+            <form id="budget-form">
+                <input type="hidden" id="budget-id">
+                <div class="form-group">
+                    <label class="form-label" for="budget-category">Category</label>
+                    <select class="form-select" id="budget-category" required></select>
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="budget-amount">Monthly Limit</label>
+                    <input type="number" class="form-input" id="budget-amount" step="0.01" min="1" required placeholder="500.00">
+                </div>
+            </form>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="closeBudgetModal()">Cancel</button>
+            <button class="btn btn-primary" onclick="saveBudget()">Save Budget</button>
+        </div>
+    </div>
+</div>
+
+<!-- Delete Modal -->
+<div class="modal-overlay" id="delete-budget-modal">
+    <div class="modal" style="max-width:400px">
+        <div class="modal-header"><h3 class="modal-title">Delete Budget</h3><button class="modal-close" onclick="closeDeleteBudgetModal()">✕</button></div>
+        <div class="modal-body"><p>Are you sure you want to remove this budget?</p></div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="closeDeleteBudgetModal()">Cancel</button>
+            <button class="btn btn-danger" onclick="confirmDeleteBudget()">Delete</button>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    let categories = [];
+    let deleteBudgetId = null;
+    const now = new Date();
+    let selectedMonth = now.getMonth() + 1;
+    let selectedYear = now.getFullYear();
+
+    document.addEventListener('DOMContentLoaded', async () => {
+        await currencyReady;
+        populateMonthSelector();
+        loadExpenseCategories();
+        loadBudgets();
+    });
+
+    function populateMonthSelector() {
+        const select = document.getElementById('budget-month');
+        for (let i = -2; i <= 2; i++) {
+            const d = new Date(now.getFullYear(), now.getMonth() + i, 1);
+            const opt = document.createElement('option');
+            opt.value = `${d.getMonth() + 1}-${d.getFullYear()}`;
+            opt.textContent = d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+            if (i === 0) opt.selected = true;
+            select.appendChild(opt);
+        }
+    }
+
+    async function loadExpenseCategories() {
+        try {
+            const data = await api('/api/categories/?type=expense');
+            categories = data.results || data;
+            const select = document.getElementById('budget-category');
+            select.innerHTML = '<option value="">Select category</option>';
+            categories.forEach(cat => {
+                const opt = document.createElement('option');
+                opt.value = cat.id;
+                opt.textContent = `${cat.emoji} ${cat.name}`;
+                select.appendChild(opt);
+            });
+        } catch (e) { console.error(e); }
+    }
+
+    async function loadBudgets() {
+        const [m, y] = document.getElementById('budget-month').value.split('-');
+        selectedMonth = parseInt(m);
+        selectedYear = parseInt(y);
+
+        try {
+            const data = await api(`/api/budgets/?month=${selectedMonth}&year=${selectedYear}`);
+            const budgets = data.results || data;
+            const container = document.getElementById('budgets-container');
+
+            // Summary
+            let totalBudget = 0, totalSpent = 0;
+            budgets.forEach(b => { totalBudget += parseFloat(b.amount); totalSpent += b.spent; });
+            document.getElementById('total-budget').textContent = formatCurrency(totalBudget);
+            document.getElementById('total-spent').textContent = formatCurrency(totalSpent);
+            document.getElementById('total-remaining').textContent = formatCurrency(totalBudget - totalSpent);
+
+            if (budgets.length === 0) {
+                container.innerHTML = `<div class="empty-state" style="grid-column:1/-1;padding:4rem">
+                    <div class="empty-icon">🎯</div>
+                    <div class="empty-title">No budgets for this month</div>
+                    <div class="empty-desc">Set monthly spending limits per category to stay on track</div>
+                    <button class="btn btn-primary mt-4" onclick="openAddBudgetModal()">+ Set Your First Budget</button></div>`;
+                return;
+            }
+
+            container.innerHTML = budgets.map(b => {
+                const barClass = b.is_over_budget ? 'danger' : b.is_warning ? 'warning' : 'safe';
+                const statusBadge = b.is_over_budget
+                    ? '<span class="badge badge-expense">Over Budget!</span>'
+                    : b.is_warning
+                    ? '<span class="badge badge-warning">⚠️ Warning</span>'
+                    : '<span class="badge badge-income">On Track</span>';
+
+                return `
+                <div class="budget-card">
+                    <div class="budget-header">
+                        <div class="budget-category">
+                            <span class="budget-emoji">${b.category_emoji}</span>
+                            <div>
+                                <div class="budget-name">${b.category_name}</div>
+                                ${statusBadge}
+                            </div>
+                        </div>
+                        <div class="flex gap-2">
+                            <button class="btn btn-ghost btn-sm" onclick="editBudget(${b.id}, ${b.category}, ${b.amount})">✏️</button>
+                            <button class="btn btn-ghost btn-sm" onclick="openDeleteBudgetModal(${b.id})">🗑️</button>
+                        </div>
+                    </div>
+                    <div class="budget-progress">
+                        <div class="budget-progress-bar ${barClass}" style="width:${Math.min(b.percentage_used, 100)}%"></div>
+                    </div>
+                    <div class="budget-amounts">
+                        <span>${formatCurrency(b.spent)} spent</span>
+                        <span>${formatCurrency(b.remaining)} left of ${formatCurrency(b.amount)}</span>
+                    </div>
+                    <div style="text-align:right;margin-top:0.5rem">
+                        <span style="font-size:0.8rem;font-weight:700;color:${b.is_over_budget ? 'var(--danger-500)' : b.is_warning ? 'var(--warning-500)' : 'var(--success-500)'}">${b.percentage_used}%</span>
+                    </div>
+                </div>`;
+            }).join('');
+        } catch (e) { console.error(e); }
+    }
+
+    function openAddBudgetModal() {
+        document.getElementById('budget-modal-title').textContent = 'Set Budget';
+        document.getElementById('budget-form').reset();
+        document.getElementById('budget-id').value = '';
+        document.getElementById('budget-modal').classList.add('active');
+    }
+
+    function editBudget(id, categoryId, amount) {
+        document.getElementById('budget-modal-title').textContent = 'Edit Budget';
+        document.getElementById('budget-id').value = id;
+        document.getElementById('budget-category').value = categoryId;
+        document.getElementById('budget-amount').value = amount;
+        document.getElementById('budget-modal').classList.add('active');
+    }
+
+    function closeBudgetModal() { document.getElementById('budget-modal').classList.remove('active'); }
+
+    async function saveBudget() {
+        const id = document.getElementById('budget-id').value;
+        const data = {
+            category: document.getElementById('budget-category').value,
+            amount: document.getElementById('budget-amount').value,
+            month: selectedMonth,
+            year: selectedYear,
+        };
+
+        if (!data.category || !data.amount) { showToast('Please fill all fields', 'error'); return; }
+
+        try {
+            if (id) {
+                await api(`/api/budgets/${id}/`, { method: 'PUT', body: JSON.stringify(data) });
+                showToast('Budget updated');
+            } else {
+                await api('/api/budgets/', { method: 'POST', body: JSON.stringify(data) });
+                showToast('Budget created');
+            }
+            closeBudgetModal();
+            loadBudgets();
+        } catch (e) { showToast(e.message || 'Error saving budget', 'error'); }
+    }
+
+    function openDeleteBudgetModal(id) { deleteBudgetId = id; document.getElementById('delete-budget-modal').classList.add('active'); }
+    function closeDeleteBudgetModal() { document.getElementById('delete-budget-modal').classList.remove('active'); }
+
+    async function confirmDeleteBudget() {
+        try {
+            await api(`/api/budgets/${deleteBudgetId}/`, { method: 'DELETE' });
+            showToast('Budget deleted');
+            closeDeleteBudgetModal();
+            loadBudgets();
+        } catch (e) { showToast('Error deleting budget', 'error'); }
+    }
+</script>
+{% endblock %}

@@ -1,0 +1,333 @@
+{% extends 'base.html' %}
+{% block title %}Dashboard - SpendIQ{% endblock %}
+
+{% block head %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Dashboard</h1>
+        <p class="page-subtitle">Your financial overview at a glance</p>
+    </div>
+    <div class="flex gap-3">
+        <select class="form-select" id="period-filter" style="width:auto;padding:0.5rem 1rem;font-size:0.82rem">
+            <option value="month">This Month</option>
+            <option value="quarter">This Quarter</option>
+            <option value="year">This Year</option>
+            <option value="all">All Time</option>
+        </select>
+        <a href="/transactions/" class="btn btn-primary" id="add-transaction-btn">
+            <span>+</span> Add Transaction
+        </a>
+    </div>
+</div>
+
+<div class="page-body">
+    <!-- Stats Cards -->
+    <div class="stats-grid" id="stats-grid">
+        <div class="stat-card income">
+            <div class="stat-icon">📈</div>
+            <div class="stat-label">Total Income</div>
+            <div class="stat-value" id="stat-income">$0.00</div>
+            <div class="stat-change positive" id="stat-income-change">↑ $0.00</div>
+        </div>
+        <div class="stat-card expense">
+            <div class="stat-icon">📉</div>
+            <div class="stat-label">Total Expenses</div>
+            <div class="stat-value" id="stat-expenses">$0.00</div>
+            <div class="stat-change negative" id="stat-expense-change">↓ $0.00</div>
+        </div>
+        <div class="stat-card balance">
+            <div class="stat-icon">💰</div>
+            <div class="stat-label">Net Balance</div>
+            <div class="stat-value" id="stat-balance">$0.00</div>
+        </div>
+        <div class="stat-card count">
+            <div class="stat-icon">📋</div>
+            <div class="stat-label">Transactions</div>
+            <div class="stat-value" id="stat-count">0</div>
+        </div>
+    </div>
+
+    <!-- Charts Row -->
+    <div class="grid-2 mb-6">
+        <div class="card">
+            <div class="card-header">
+                <h3 class="card-title">Income vs Expenses</h3>
+                <select class="form-select" id="trend-months" style="width:auto;padding:0.3rem 0.6rem;font-size:0.78rem;border-radius:6px;">
+                    <option value="3">3 Months</option>
+                    <option value="6" selected>6 Months</option>
+                    <option value="12">12 Months</option>
+                </select>
+            </div>
+            <div class="card-body">
+                <div class="chart-container">
+                    <canvas id="trend-chart"></canvas>
+                </div>
+            </div>
+        </div>
+        <div class="card">
+            <div class="card-header">
+                <h3 class="card-title">Spending by Category</h3>
+            </div>
+            <div class="card-body">
+                <div class="chart-container">
+                    <canvas id="category-chart"></canvas>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Bottom Row -->
+    <div class="grid-2">
+        <!-- Recent Transactions -->
+        <div class="card">
+            <div class="card-header">
+                <h3 class="card-title">Recent Transactions</h3>
+                <a href="/transactions/" class="btn btn-ghost btn-sm">View All →</a>
+            </div>
+            <div class="card-body" style="padding:0">
+                <div id="recent-transactions">
+                    <div class="empty-state" style="padding:2rem">
+                        <div class="loading-spinner"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Budget Overview -->
+        <div class="card">
+            <div class="card-header">
+                <h3 class="card-title">Budget Status</h3>
+                <a href="/budgets/" class="btn btn-ghost btn-sm">Manage →</a>
+            </div>
+            <div class="card-body" id="budget-overview">
+                <div class="empty-state" style="padding:2rem">
+                    <div class="loading-spinner"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    let trendChart, categoryChart;
+
+    document.addEventListener('DOMContentLoaded', async () => {
+        await currencyReady;
+        loadDashboard();
+        document.getElementById('period-filter').addEventListener('change', loadDashboard);
+        document.getElementById('trend-months').addEventListener('change', loadTrend);
+    });
+
+    async function loadDashboard() {
+        const period = document.getElementById('period-filter').value;
+        await Promise.all([
+            loadSummary(period),
+            loadCategoryBreakdown(period),
+            loadTrend(),
+            loadRecentTransactions(),
+            loadBudgetOverview(),
+        ]);
+    }
+
+    async function loadSummary(period) {
+        try {
+            const data = await api(`/api/dashboard/summary/?period=${period}`);
+            document.getElementById('stat-income').textContent = formatCurrency(data.total_income);
+            document.getElementById('stat-expenses').textContent = formatCurrency(data.total_expenses);
+            document.getElementById('stat-balance').textContent = formatCurrency(data.balance);
+            document.getElementById('stat-count').textContent = data.transaction_count;
+
+            const incomeChange = document.getElementById('stat-income-change');
+            incomeChange.textContent = `${data.income_change >= 0 ? '↑' : '↓'} ${formatCurrency(data.income_change)}`;
+            incomeChange.className = `stat-change ${data.income_change >= 0 ? 'positive' : 'negative'}`;
+
+            const expenseChange = document.getElementById('stat-expense-change');
+            expenseChange.textContent = `${data.expense_change >= 0 ? '↑' : '↓'} ${formatCurrency(data.expense_change)}`;
+            expenseChange.className = `stat-change ${data.expense_change <= 0 ? 'positive' : 'negative'}`;
+        } catch (e) {
+            console.error('Error loading summary:', e);
+        }
+    }
+
+    async function loadCategoryBreakdown(period) {
+        try {
+            period = period || document.getElementById('period-filter').value;
+            const data = await api(`/api/dashboard/categories/?period=${period}`);
+
+            if (categoryChart) categoryChart.destroy();
+
+            if (data.length === 0) {
+                document.getElementById('category-chart').parentElement.innerHTML = `
+                    <div class="empty-state"><div class="empty-icon">📊</div>
+                    <div class="empty-title">No spending data</div>
+                    <div class="empty-desc">Start adding transactions to see your category breakdown</div></div>`;
+                return;
+            }
+
+            const ctx = document.getElementById('category-chart').getContext('2d');
+            categoryChart = new Chart(ctx, {
+                type: 'doughnut',
+                data: {
+                    labels: data.map(d => d.category),
+                    datasets: [{
+                        data: data.map(d => d.total),
+                        backgroundColor: data.map(d => d.color),
+                        borderWidth: 2,
+                        borderColor: '#fff',
+                        hoverOffset: 8,
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    cutout: '65%',
+                    plugins: {
+                        legend: {
+                            position: 'right',
+                            labels: { font: { family: 'Inter', size: 12 }, padding: 12, usePointStyle: true, pointStyleWidth: 8 }
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: (ctx) => ` ${ctx.label}: ${formatCurrency(ctx.raw)} (${data[ctx.dataIndex].percentage}%)`
+                            }
+                        }
+                    }
+                }
+            });
+        } catch (e) {
+            console.error('Error loading categories:', e);
+        }
+    }
+
+    async function loadTrend() {
+        try {
+            const months = document.getElementById('trend-months').value;
+            const data = await api(`/api/dashboard/trend/?months=${months}`);
+
+            if (trendChart) trendChart.destroy();
+
+            if (data.length === 0) {
+                document.getElementById('trend-chart').parentElement.innerHTML = `
+                    <div class="empty-state"><div class="empty-icon">📈</div>
+                    <div class="empty-title">No trend data</div>
+                    <div class="empty-desc">Add transactions to see income vs expense trends</div></div>`;
+                return;
+            }
+
+            const ctx = document.getElementById('trend-chart').getContext('2d');
+            trendChart = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: data.map(d => {
+                        const [y, m] = d.month.split('-');
+                        return new Date(y, m - 1).toLocaleDateString('en-US', { month: 'short', year: '2-digit' });
+                    }),
+                    datasets: [
+                        {
+                            label: 'Income',
+                            data: data.map(d => d.income),
+                            backgroundColor: 'rgba(16, 185, 129, 0.8)',
+                            borderRadius: 6,
+                            borderSkipped: false,
+                        },
+                        {
+                            label: 'Expenses',
+                            data: data.map(d => d.expenses),
+                            backgroundColor: 'rgba(239, 68, 68, 0.8)',
+                            borderRadius: 6,
+                            borderSkipped: false,
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            labels: { font: { family: 'Inter', size: 12 }, usePointStyle: true, pointStyleWidth: 8, padding: 16 }
+                        },
+                        tooltip: { callbacks: { label: (ctx) => ` ${ctx.dataset.label}: ${formatCurrency(ctx.raw)}` } }
+                    },
+                    scales: {
+                        x: { grid: { display: false }, ticks: { font: { family: 'Inter', size: 11 } } },
+                        y: {
+                            grid: { color: 'rgba(0,0,0,0.04)' },
+                            ticks: { font: { family: 'Inter', size: 11 }, callback: v => formatCurrency(v) }
+                        }
+                    }
+                }
+            });
+        } catch (e) {
+            console.error('Error loading trend:', e);
+        }
+    }
+
+    async function loadRecentTransactions() {
+        try {
+            const data = await api('/api/dashboard/recent/?limit=5');
+            const container = document.getElementById('recent-transactions');
+
+            if (data.length === 0) {
+                container.innerHTML = `<div class="empty-state" style="padding:2rem">
+                    <div class="empty-icon">💳</div>
+                    <div class="empty-title">No transactions yet</div>
+                    <div class="empty-desc">Add your first transaction to get started</div></div>`;
+                return;
+            }
+
+            container.innerHTML = data.map(tx => `
+                <div style="display:flex;align-items:center;padding:0.75rem 1.5rem;border-bottom:1px solid var(--border-color);gap:0.75rem;transition:background 0.15s" onmouseover="this.style.background='var(--gray-50)'" onmouseout="this.style.background='transparent'">
+                    <span style="font-size:1.3rem">${tx.category_emoji}</span>
+                    <div style="flex:1;overflow:hidden">
+                        <div style="font-weight:600;font-size:0.85rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${tx.description}</div>
+                        <div style="font-size:0.75rem;color:var(--text-tertiary)">${tx.category_name} · ${formatDate(tx.date)}</div>
+                    </div>
+                    <span class="${tx.type === 'income' ? 'amount-income' : 'amount-expense'}" style="font-size:0.9rem">
+                        ${tx.type === 'income' ? '+' : '-'}${formatCurrency(tx.amount)}
+                    </span>
+                </div>
+            `).join('');
+        } catch (e) {
+            console.error('Error loading recent transactions:', e);
+        }
+    }
+
+    async function loadBudgetOverview() {
+        try {
+            const data = await api('/api/dashboard/budgets/');
+            const container = document.getElementById('budget-overview');
+
+            if (data.length === 0) {
+                container.innerHTML = `<div class="empty-state" style="padding:1rem">
+                    <div class="empty-icon">🎯</div>
+                    <div class="empty-title">No budgets set</div>
+                    <div class="empty-desc">Create budgets to track your spending goals</div>
+                    <a href="/budgets/" class="btn btn-primary btn-sm mt-4">Set Budget</a></div>`;
+                return;
+            }
+
+            container.innerHTML = data.map(b => {
+                const barClass = b.over_budget ? 'danger' : b.warning ? 'warning' : 'safe';
+                return `
+                <div style="margin-bottom:1rem">
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.4rem">
+                        <span style="font-size:0.82rem;font-weight:600">${b.emoji} ${b.category}</span>
+                        <span style="font-size:0.78rem;color:var(--text-tertiary)">${formatCurrency(b.spent)} / ${formatCurrency(b.limit)}</span>
+                    </div>
+                    <div class="budget-progress">
+                        <div class="budget-progress-bar ${barClass}" style="width:${Math.min(b.percentage, 100)}%"></div>
+                    </div>
+                </div>`;
+            }).join('');
+        } catch (e) {
+            console.error('Error loading budgets:', e);
+        }
+    }
+</script>
+{% endblock %}

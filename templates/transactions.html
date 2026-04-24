@@ -1,0 +1,348 @@
+{% extends 'base.html' %}
+{% block title %}Transactions - SpendIQ{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Transactions</h1>
+        <p class="page-subtitle">Manage your income and expenses</p>
+    </div>
+    <div class="flex gap-3">
+        <button class="btn btn-secondary" onclick="exportTransactions()" id="export-btn">📥 Export CSV</button>
+        <button class="btn btn-primary" onclick="openAddModal()" id="add-tx-btn">+ Add Transaction</button>
+    </div>
+</div>
+
+<div class="page-body">
+    <!-- Filters -->
+    <div class="filter-bar">
+        <div class="search-input-wrap">
+            <span class="search-icon">🔍</span>
+            <input type="text" class="form-input" id="search-input" placeholder="Search transactions..." oninput="debounceSearch()">
+        </div>
+        <select class="form-select" id="type-filter" onchange="loadTransactions()">
+            <option value="">All Types</option>
+            <option value="income">Income</option>
+            <option value="expense">Expense</option>
+        </select>
+        <select class="form-select" id="category-filter" onchange="loadTransactions()">
+            <option value="">All Categories</option>
+        </select>
+        <input type="date" class="form-input" id="date-from" onchange="loadTransactions()" style="width:auto">
+        <input type="date" class="form-input" id="date-to" onchange="loadTransactions()" style="width:auto">
+        <select class="form-select" id="sort-filter" onchange="loadTransactions()">
+            <option value="-date">Newest First</option>
+            <option value="date">Oldest First</option>
+            <option value="-amount">Highest Amount</option>
+            <option value="amount">Lowest Amount</option>
+        </select>
+    </div>
+
+    <!-- Transactions Table -->
+    <div class="card">
+        <div class="table-wrapper">
+            <table class="data-table" id="transactions-table">
+                <thead>
+                    <tr>
+                        <th>Category</th>
+                        <th>Description</th>
+                        <th>Date</th>
+                        <th>Type</th>
+                        <th style="text-align:right">Amount</th>
+                        <th style="text-align:right">Actions</th>
+                    </tr>
+                </thead>
+                <tbody id="transactions-body">
+                    <tr><td colspan="6"><div class="empty-state" style="padding:3rem"><div class="loading-spinner"></div></div></td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Pagination -->
+    <div class="pagination" id="pagination"></div>
+</div>
+
+<!-- Add/Edit Modal -->
+<div class="modal-overlay" id="tx-modal">
+    <div class="modal">
+        <div class="modal-header">
+            <h3 class="modal-title" id="modal-title">Add Transaction</h3>
+            <button class="modal-close" onclick="closeModal()">✕</button>
+        </div>
+        <div class="modal-body">
+            <form id="tx-form">
+                <input type="hidden" id="tx-id">
+                <div class="form-row">
+                    <div class="form-group">
+                        <label class="form-label" for="tx-type">Type</label>
+                        <select class="form-select" id="tx-type" required onchange="loadCategoryOptions()">
+                            <option value="expense">Expense</option>
+                            <option value="income">Income</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="tx-amount">Amount</label>
+                        <input type="number" class="form-input" id="tx-amount" step="0.01" min="0.01" required placeholder="0.00">
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label class="form-label" for="tx-category">Category</label>
+                        <select class="form-select" id="tx-category" required></select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="tx-date">Date</label>
+                        <input type="date" class="form-input" id="tx-date" required>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="tx-description">Description</label>
+                    <input type="text" class="form-input" id="tx-description" required placeholder="e.g., Grocery shopping at Whole Foods">
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="tx-notes">Notes (optional)</label>
+                    <textarea class="form-textarea" id="tx-notes" placeholder="Additional details..."></textarea>
+                </div>
+            </form>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+            <button class="btn btn-primary" onclick="saveTransaction()" id="save-tx-btn">Save Transaction</button>
+        </div>
+    </div>
+</div>
+
+<!-- Delete Confirmation -->
+<div class="modal-overlay" id="delete-modal">
+    <div class="modal" style="max-width:400px">
+        <div class="modal-header">
+            <h3 class="modal-title">Delete Transaction</h3>
+            <button class="modal-close" onclick="closeDeleteModal()">✕</button>
+        </div>
+        <div class="modal-body">
+            <p>Are you sure you want to delete this transaction? This action cannot be undone.</p>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="closeDeleteModal()">Cancel</button>
+            <button class="btn btn-danger" onclick="confirmDelete()" id="confirm-delete-btn">Delete</button>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    let allCategories = [];
+    let currentPage = 1;
+    let deleteId = null;
+    let searchTimer;
+
+    document.addEventListener('DOMContentLoaded', async () => {
+        await currencyReady;
+        loadCategories();
+        loadTransactions();
+        // Set default date to today
+        document.getElementById('tx-date').value = new Date().toISOString().split('T')[0];
+    });
+
+    async function loadCategories() {
+        try {
+            const data = await api('/api/categories/');
+            allCategories = data.results || data;
+            const filter = document.getElementById('category-filter');
+            allCategories.forEach(cat => {
+                const opt = document.createElement('option');
+                opt.value = cat.id;
+                opt.textContent = `${cat.emoji} ${cat.name}`;
+                filter.appendChild(opt);
+            });
+            loadCategoryOptions();
+        } catch (e) {
+            console.error('Error loading categories:', e);
+        }
+    }
+
+    function loadCategoryOptions() {
+        const type = document.getElementById('tx-type').value;
+        const select = document.getElementById('tx-category');
+        const currentVal = select.value;
+        select.innerHTML = '<option value="">Select category</option>';
+        allCategories.filter(c => c.type === type).forEach(cat => {
+            const opt = document.createElement('option');
+            opt.value = cat.id;
+            opt.textContent = `${cat.emoji} ${cat.name}`;
+            select.appendChild(opt);
+        });
+        if (currentVal) select.value = currentVal;
+    }
+
+    async function loadTransactions() {
+        try {
+            const params = new URLSearchParams();
+            const type = document.getElementById('type-filter').value;
+            const category = document.getElementById('category-filter').value;
+            const dateFrom = document.getElementById('date-from').value;
+            const dateTo = document.getElementById('date-to').value;
+            const search = document.getElementById('search-input').value;
+            const sort = document.getElementById('sort-filter').value;
+
+            if (type) params.set('type', type);
+            if (category) params.set('category', category);
+            if (dateFrom) params.set('date_from', dateFrom);
+            if (dateTo) params.set('date_to', dateTo);
+            if (search) params.set('search', search);
+            if (sort) params.set('sort', sort);
+            params.set('page', currentPage);
+
+            const data = await api(`/api/transactions/?${params.toString()}`);
+            const transactions = data.results || data;
+            const body = document.getElementById('transactions-body');
+
+            if (transactions.length === 0) {
+                body.innerHTML = `<tr><td colspan="6"><div class="empty-state" style="padding:3rem">
+                    <div class="empty-icon">💳</div>
+                    <div class="empty-title">No transactions found</div>
+                    <div class="empty-desc">Add your first transaction or adjust your filters</div>
+                    <button class="btn btn-primary btn-sm mt-4" onclick="openAddModal()">+ Add Transaction</button></div></td></tr>`;
+                document.getElementById('pagination').innerHTML = '';
+                return;
+            }
+
+            body.innerHTML = transactions.map(tx => `
+                <tr>
+                    <td>
+                        <div style="display:flex;align-items:center;gap:0.5rem">
+                            <span style="font-size:1.2rem">${tx.category_emoji || '📦'}</span>
+                            <span style="font-weight:500;font-size:0.82rem">${tx.category_name || 'Uncategorized'}</span>
+                        </div>
+                    </td>
+                    <td>
+                        <div style="font-weight:500">${tx.description}</div>
+                        ${tx.notes ? `<div style="font-size:0.75rem;color:var(--text-tertiary);margin-top:2px">${tx.notes}</div>` : ''}
+                    </td>
+                    <td style="white-space:nowrap;font-size:0.82rem;color:var(--text-secondary)">${formatDate(tx.date)}</td>
+                    <td><span class="badge badge-${tx.type}">${tx.type === 'income' ? '↑ Income' : '↓ Expense'}</span></td>
+                    <td style="text-align:right">
+                        <span class="amount-${tx.type}" style="font-size:0.95rem">${tx.type === 'income' ? '+' : '-'}${formatCurrency(tx.amount)}</span>
+                    </td>
+                    <td style="text-align:right;white-space:nowrap">
+                        <button class="btn btn-ghost btn-sm" onclick="editTransaction(${tx.id})" title="Edit">✏️</button>
+                        <button class="btn btn-ghost btn-sm" onclick="openDeleteModal(${tx.id})" title="Delete">🗑️</button>
+                    </td>
+                </tr>
+            `).join('');
+
+            // Pagination
+            if (data.count) {
+                renderPagination(data.count, data.next, data.previous);
+            }
+        } catch (e) {
+            console.error('Error loading transactions:', e);
+        }
+    }
+
+    function renderPagination(count, next, previous) {
+        const totalPages = Math.ceil(count / 20);
+        if (totalPages <= 1) { document.getElementById('pagination').innerHTML = ''; return; }
+
+        let html = '';
+        html += `<button class="btn btn-secondary btn-sm" ${!previous ? 'disabled' : ''} onclick="goToPage(${currentPage - 1})">← Prev</button>`;
+        for (let i = 1; i <= totalPages; i++) {
+            if (i === 1 || i === totalPages || (i >= currentPage - 1 && i <= currentPage + 1)) {
+                html += `<button class="btn ${i === currentPage ? 'btn-primary active' : 'btn-secondary'} btn-sm" onclick="goToPage(${i})">${i}</button>`;
+            } else if (i === currentPage - 2 || i === currentPage + 2) {
+                html += `<span style="color:var(--text-tertiary)">...</span>`;
+            }
+        }
+        html += `<button class="btn btn-secondary btn-sm" ${!next ? 'disabled' : ''} onclick="goToPage(${currentPage + 1})">Next →</button>`;
+        document.getElementById('pagination').innerHTML = html;
+    }
+
+    function goToPage(page) { currentPage = page; loadTransactions(); }
+
+    function debounceSearch() {
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(() => { currentPage = 1; loadTransactions(); }, 300);
+    }
+
+    function openAddModal() {
+        document.getElementById('modal-title').textContent = 'Add Transaction';
+        document.getElementById('tx-form').reset();
+        document.getElementById('tx-id').value = '';
+        document.getElementById('tx-date').value = new Date().toISOString().split('T')[0];
+        document.getElementById('tx-type').value = 'expense';
+        loadCategoryOptions();
+        document.getElementById('tx-modal').classList.add('active');
+    }
+
+    async function editTransaction(id) {
+        try {
+            const tx = await api(`/api/transactions/${id}/`);
+            document.getElementById('modal-title').textContent = 'Edit Transaction';
+            document.getElementById('tx-id').value = tx.id;
+            document.getElementById('tx-type').value = tx.type;
+            document.getElementById('tx-amount').value = tx.amount;
+            document.getElementById('tx-description').value = tx.description;
+            document.getElementById('tx-date').value = tx.date;
+            document.getElementById('tx-notes').value = tx.notes || '';
+            loadCategoryOptions();
+            setTimeout(() => { document.getElementById('tx-category').value = tx.category; }, 50);
+            document.getElementById('tx-modal').classList.add('active');
+        } catch (e) {
+            showToast('Error loading transaction', 'error');
+        }
+    }
+
+    async function saveTransaction() {
+        const id = document.getElementById('tx-id').value;
+        const data = {
+            type: document.getElementById('tx-type').value,
+            amount: document.getElementById('tx-amount').value,
+            category: document.getElementById('tx-category').value,
+            description: document.getElementById('tx-description').value,
+            date: document.getElementById('tx-date').value,
+            notes: document.getElementById('tx-notes').value,
+        };
+
+        if (!data.amount || !data.category || !data.description || !data.date) {
+            showToast('Please fill all required fields', 'error');
+            return;
+        }
+
+        try {
+            if (id) {
+                await api(`/api/transactions/${id}/`, { method: 'PUT', body: JSON.stringify(data) });
+                showToast('Transaction updated successfully');
+            } else {
+                await api('/api/transactions/', { method: 'POST', body: JSON.stringify(data) });
+                showToast('Transaction added successfully');
+            }
+            closeModal();
+            loadTransactions();
+        } catch (e) {
+            showToast(e.message || 'Error saving transaction', 'error');
+        }
+    }
+
+    function closeModal() { document.getElementById('tx-modal').classList.remove('active'); }
+
+    function openDeleteModal(id) { deleteId = id; document.getElementById('delete-modal').classList.add('active'); }
+    function closeDeleteModal() { document.getElementById('delete-modal').classList.remove('active'); deleteId = null; }
+
+    async function confirmDelete() {
+        try {
+            await api(`/api/transactions/${deleteId}/`, { method: 'DELETE' });
+            showToast('Transaction deleted');
+            closeDeleteModal();
+            loadTransactions();
+        } catch (e) {
+            showToast('Error deleting transaction', 'error');
+        }
+    }
+
+    function exportTransactions() {
+        window.location.href = '/api/transactions/export/';
+    }
+</script>
+{% endblock %}
